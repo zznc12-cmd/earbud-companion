@@ -1,0 +1,6 @@
+Data: https://github.com/myyrakle/datasets/tree/master/stations-kr/20260429
+MIT license, see DATA-LICENSE.txt. Data snapshot dated 2026-04-29; station lines and coordinates may change.
+Graph: https://github.com/ledyx/KoreaMetroData; MIT-style license, see GRAPH-LICENSE.txt; data is from 2019 and may be incomplete or outdated.
+
+Correction: 1호선 동묘앞–동대문 edge checked against Seoul official route map: https://english.seoul.go.kr/wp-content/uploads/2025/09/route-map.pdf
+Corrections: 2, 3, 7호선 missing adjacent edges checked against the Seoul official route map above. 1호선 부천–소사 checked against https://k-raildex.com/stations/stn-bucheon/.
