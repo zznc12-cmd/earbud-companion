@@ -1,6 +1,5 @@
 name: iOS preview build
 on:
-  workflow_dispatch:
   push:
     tags: ['ios-v*']
 permissions:
@@ -26,11 +25,6 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SubwayGuide.app Payload/
           zip -qr SubwayGuide-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SubwayGuide-unsigned
-          path: ios/SubwayGuide-unsigned.ipa
-          retention-days: 7
       - name: Publish requested iOS release
         if: startsWith(github.ref, 'refs/tags/ios-v')
         working-directory: ios

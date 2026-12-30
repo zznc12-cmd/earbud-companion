@@ -4,7 +4,7 @@ SwiftUI iPhone 앱. 이 앱은 다른 앱의 알림을 읽지 않는다. 기존 
 
 ## 빌드
 
-GitHub Actions의 `iOS preview build`는 표준 macOS 실행기에서 XcodeGen으로 프로젝트를 생성하고 미서명 IPA만 빌드한다. 자동 테스트나 일반 브랜치 푸시로는 실행하지 않는다. 실제 빌드가 필요할 때 `ios-v*` 태그를 푸시하거나 기본 브랜치에 워크플로가 있으면 수동 실행한다. 빌드 산출물은 Actions 실행 상세 화면의 `SubwayGuide-unsigned`에서 받을 수 있다. 미서명 IPA는 바로 실행되지 않으며 AltStore Classic에서 사용자 Apple ID로 다시 서명해 설치해야 한다. 공개 저장소의 표준 GitHub 호스팅 실행기는 무료지만 Actions 사용 정책과 저장소 설정에 따른 제한이 적용된다. 서명 갱신은 GitHub Actions를 실행하지 않는다.
+GitHub Actions의 `iOS preview build`는 표준 macOS 실행기에서 XcodeGen으로 프로젝트를 생성하고 미서명 IPA만 빌드한다. 자동 테스트나 일반 브랜치 푸시로는 실행하지 않는다. 실제 빌드가 필요할 때만 `ios-v*` 태그를 푸시한다. IPA는 GitHub Releases에 직접 올리며 Actions artifact 저장 공간을 사용하지 않는다. 미서명 IPA는 바로 실행되지 않으며 AltStore Classic에서 사용자 Apple ID로 다시 서명해 설치해야 한다. 공개 저장소의 표준 GitHub 호스팅 실행기는 무료지만 Actions 사용 정책과 저장소 설정에 따른 제한이 적용된다. 서명 갱신은 GitHub Actions를 실행하지 않는다.
 
 `ios-v`로 시작하고 앱 버전과 일치하는 태그를 푸시하면 미서명 IPA, 아이콘, AltStore 소스 JSON을 GitHub Release에 게시한다. AltStore Classic에서 `https://github.com/zznc12-cmd/earbud-companion/releases/latest/download/altstore.json`을 소스로 추가하면 최신 공개 릴리스를 확인할 수 있다. 서명 갱신과 새 버전 업데이트는 별개이며 둘 다 기기와 AltServer 상황에 따라 실패할 수 있다. 초기에 소스 추가와 설치가 실제로 작동하는지 검증이 필요하다.
 
