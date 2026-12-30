@@ -54,7 +54,7 @@ final class RailCatalog {
                     (loop[$0] == a && loop[$0 + 1] == b) || (loop[$0] == b && loop[$0 + 1] == a)
                 }) {
                     g[line, default: [:]][loop[n], default: []].insert(loop[n + 1])
-                    g[line, default: [:]][loop[n + 1], default: []] = g[line]?[loop[n + 1]] ?? []
+                    if g[line]?[loop[n + 1]] == nil { g[line, default: [:]][loop[n + 1]] = [] }
                 } else {
                     g[line, default: [:]][a, default: []].insert(b)
                     g[line, default: [:]][b, default: []].insert(a)
@@ -77,6 +77,23 @@ final class RailCatalog {
     func location(_ name: String, line: String) -> CLLocation? {
         guard let s = stations.first(where: { stationName($0.name) == stationName(name) && $0.lines.contains(line) }) else { return nil }
         return CLLocation(latitude: s.lat, longitude: s.lon)
+    }
+
+    func steps(line: String, from: String, to: String) -> Int? {
+        let source = stationName(from), target = stationName(to)
+        if source == target { return 0 }
+        guard let edges = graph[line], edges[source] != nil else { return nil }
+        var queue: [(String, Int)] = [(source, 0)]
+        var visited: Set<String> = [source]
+        var offset = 0
+        while offset < queue.count {
+            let (node, distance) = queue[offset]; offset += 1
+            for neighbor in edges[node] ?? [] where !visited.contains(neighbor) {
+                if neighbor == target { return distance + 1 }
+                visited.insert(neighbor); queue.append((neighbor, distance + 1))
+            }
+        }
+        return nil
     }
 
     func route(_ origin: String, _ destination: String) -> [Leg]? {

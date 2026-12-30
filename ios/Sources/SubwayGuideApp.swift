@@ -82,10 +82,11 @@ struct StationPicker: View {
     @Binding var selection: String
     let stations: [String]
     @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationLink {
             List(stations.filter { query.isEmpty || $0.localizedStandardContains(query) }, id: \.self) { station in
-                Button(station + "역") { selection = station }
+                Button(station + "역") { selection = station; dismiss() }
             }.searchable(text: $query, prompt: "역 검색").navigationTitle(title)
         } label: { HStack { Text(title); Spacer(); Text(selection + "역").foregroundColor(.secondary) } }
     }

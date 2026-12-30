@@ -2,9 +2,10 @@ import Foundation
 import SwiftUI
 import CoreLocation
 import UserNotifications
+import AVFoundation
 
 @MainActor
-final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate, UNUserNotificationCenterDelegate {
     @Published var journey: Journey?
     @Published var status = "경로를 설정해 주세요"
     @Published var gpsStatus = "위치 확인 전"
@@ -20,6 +21,7 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var polling = false
     private var timer: Timer?
     private var simulationTask: Task<Void, Never>?
+    private let speech = AVSpeechSynthesizer()
     private var trackingWindowActive = false
 
     override init() {
@@ -30,6 +32,7 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         super.init()
         manager.delegate = self
+        UNUserNotificationCenter.current().delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.distanceFilter = 100
         manager.pausesLocationUpdatesAutomatically = true
@@ -95,7 +98,14 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let old = lastFix
         lastFix = fix
         let time = fix.timestamp.formatted(date: .omitted, time: .shortened)
-        gpsStatus = "GPS 마지막 확인 \(time) · 오차 약 \(Int(fix.horizontalAccuracy))m"
+        let nearby = catalog.stations.min { a, b in
+            CLLocation(latitude: a.lat, longitude: a.lon).distance(from: fix) < CLLocation(latitude: b.lat, longitude: b.lon).distance(from: fix)
+        }
+        let closest = nearby.flatMap { station -> String? in
+            let distance = CLLocation(latitude: station.lat, longitude: station.lon).distance(from: fix)
+            return distance <= 1000 ? "\(station.name)역 부근 · " : nil
+        } ?? ""
+        gpsStatus = "GPS 마지막 \(closest)\(time) · 오차 약 \(Int(fix.horizontalAccuracy))m"
         if journey?.isActive() == true {
             if let old, fix.timestamp.timeIntervalSince(old.timestamp) > 3,
                fix.distance(from: old) > 100, fix.speed >= 3 {
@@ -103,7 +113,7 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             } else if fix.speed >= 0 && fix.speed < 1 {
                 manager.desiredAccuracy = kCLLocationAccuracyHundredMeters; manager.distanceFilter = 100
             }
-            if let tracker { status = tracker.observe(fix: fix, trains: []).0 }
+            tracker?.recordFix(fix)
         }
         tick()
     }
@@ -139,22 +149,46 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         content.interruptionLevel = .timeSensitive
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+        if test {
+            let utterance = AVSpeechUtterance(string: message)
+            utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
+            speech.speak(utterance)
+        }
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
     }
     func simulate() {
         guard let journey, !journey.legs.isEmpty else { error = "먼저 경로를 저장해 주세요."; return }
         simulationTask?.cancel(); isSimulating = true; manager.stopUpdatingLocation(); trackingWindowActive = false
         simulationTask = Task {
             defer { isSimulating = false; configureLocation() }
+            let simulationTracker = TripTracker(route: journey.legs, catalog: catalog)
+            let virtualStart = Date()
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(identifier: "Asia/Seoul")
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            var virtualStep = 0
             for (legIndex, leg) in journey.legs.enumerated() {
                 for (index, station) in leg.stations.enumerated() {
                     guard !Task.isCancelled else { return }
-                    status = "테스트 · \(leg.line) 가상열차 · \(station)역"
-                    gpsStatus = index > 1 ? "테스트 · 지하 GPS 끊김" : "테스트 · 가상 위치"
-                    if index == leg.stations.count - 2 {
-                        let msg = legIndex == journey.legs.count - 1 ? "\(leg.stations.last ?? "")역에 가까워집니다. 내릴 준비를 하세요." : "\(leg.stations.last ?? "")역에서 환승을 준비하세요."
-                        notify(msg, test: true)
+                    let virtualNow = virtualStart.addingTimeInterval(Double(virtualStep) * 30)
+                    let coordinate = catalog.location(station, line: leg.line)?.coordinate
+                    let simulatedFix = coordinate.flatMap { point -> CLLocation? in
+                        guard index < 3 else { return nil }
+                        return CLLocation(coordinate: point, altitude: 0, horizontalAccuracy: 20,
+                                          verticalAccuracy: 20, course: 0, speed: 8, timestamp: virtualNow)
                     }
-                    if index == leg.stations.count - 1 { notify("\(station)역 부근입니다.", test: true) }
+                    let virtualTrain = Train(trainNo: "TEST\(legIndex + 1)", statnNm: station, updnLine: "0",
+                                             statnTnm: leg.stations.last ?? station, trainSttus: "1",
+                                             recptnDt: formatter.string(from: virtualNow))
+                    let (detail, alerts) = simulationTracker.observe(fix: simulatedFix, trains: [virtualTrain], now: virtualNow)
+                    status = "테스트 · \(detail)"
+                    gpsStatus = index > 2 ? "테스트 · 지하 GPS 끊김" : "테스트 · 가상 위치"
+                    for alert in alerts { notify(alert, test: true) }
+                    virtualStep += 1
                     let seconds = 60.0 / Double(max(1, journey.legs.first?.stations.count ?? 1))
                     try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 }
@@ -162,5 +196,5 @@ final class GuideModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             status = "테스트 완료"
         }
     }
-    func stopSimulation() { simulationTask?.cancel() }
+    func stopSimulation() { simulationTask?.cancel(); speech.stopSpeaking(at: .immediate) }
 }

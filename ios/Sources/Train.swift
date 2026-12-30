@@ -71,25 +71,44 @@ final class TripTracker {
     private var candidates: [String: (train: Train, first: Date, progress: Int)] = [:]
     private var notified = Set<String>()
     private var transferredAt: Date?
+    private var contradictions = 0
     init(route: [Leg], catalog: RailCatalog) { self.route = route; self.catalog = catalog }
     var leg: Leg { route[legIndex] }
 
-    func observe(fix: CLLocation?, trains: [Train], now: Date = Date()) -> (String, [String]) {
-        let validFix = fix.flatMap { now.timeIntervalSince($0.timestamp) <= 45 && $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 150 ? $0 : nil }
-        var moving = now <= movementUntil
-        if let p = lastFix, let current = validFix {
+    @discardableResult
+    func recordFix(_ fix: CLLocation?, now: Date = Date()) -> CLLocation? {
+        let validFix = fix.flatMap { (-5...45).contains(now.timeIntervalSince($0.timestamp)) && $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 150 ? $0 : nil }
+        if let p = lastFix, let current = validFix, current.timestamp > p.timestamp {
             let elapsed = current.timestamp.timeIntervalSince(p.timestamp)
             let distance = current.distance(from: p)
             if elapsed >= 3 && elapsed <= 120 && distance >= 40 {
                 let speed = current.speed >= 0 ? current.speed : distance / elapsed
-                if (3...45).contains(speed) { moving = true; movementUntil = now.addingTimeInterval(90) }
+                if (3...45).contains(speed) { movementUntil = now.addingTimeInterval(90) }
             }
         }
-        if let fix = validFix, lastFix == nil || fix.timestamp > lastFix!.timestamp { lastFix = fix }
+        if let fix = validFix, lastFix == nil || fix.timestamp > lastFix!.timestamp {
+            let positions = candidates.values.compactMap { catalog.location($0.train.statnNm, line: leg.line) }
+            if !positions.isEmpty && positions.allSatisfy({ $0.distance(from: fix) > 2200 }) {
+                contradictions += 1
+                if contradictions >= 2 { candidates.removeAll(); transferredAt = nil; contradictions = 0 }
+            } else { contradictions = 0 }
+            lastFix = fix
+        }
+        return validFix
+    }
+    func observe(fix: CLLocation?, trains: [Train], now: Date = Date()) -> (String, [String]) {
+        let validFix = recordFix(fix, now: now)
+        let moving = now <= movementUntil
         candidates = candidates.filter { now.timeIntervalSince($0.value.train.timestamp ?? .distantPast) <= 180 }
         let fresh = trains.filter { train in
             guard let stamp = train.timestamp else { return false }
-            return (-10...120).contains(now.timeIntervalSince(stamp)) && leg.stations.contains(stationName(train.statnNm))
+            guard (-10...120).contains(now.timeIntervalSince(stamp)),
+                  let index = leg.stations.firstIndex(of: stationName(train.statnNm)) else { return false }
+            if let toTerminus = catalog.steps(line: leg.line, from: train.statnNm, to: train.statnTnm),
+               let endToTerminus = catalog.steps(line: leg.line, from: leg.stations.last ?? "", to: train.statnTnm) {
+                return toTerminus == leg.stations.count - 1 - index + endToTerminus
+            }
+            return true
         }
         for t in fresh {
             guard let i = leg.stations.firstIndex(of: stationName(t.statnNm)) else { continue }
@@ -104,7 +123,8 @@ final class TripTracker {
             }
         }
         guard !candidates.isEmpty else { return (transferredAt == nil ? "위치와 열차를 비교하는 중" : "환승 열차를 확인하는 중", []) }
-        let ordered = candidates.values.sorted { $0.progress > $1.progress }
+        let ordered = candidates.values.filter { now.timeIntervalSince($0.train.timestamp ?? .distantPast) <= 120 }
+            .sorted { $0.progress > $1.progress }
         guard let first = ordered.first else { return ("열차 확인 중", []) }
         let index = first.progress
         let label = "\(leg.line) 후보 \(ordered.count)대 · \(first.train.trainNo)열차 \(first.train.statnNm)역 · \(first.train.recptnDt)"

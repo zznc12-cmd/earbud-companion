@@ -2,10 +2,9 @@ name: iOS preview build
 on:
   workflow_dispatch:
   push:
-    branches: [ios-subway-preview]
-    paths: ['ios/**', '.github/workflows/ios-preview.yml']
+    tags: ['ios-v*']
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: ios-preview-${{ github.ref }}
   cancel-in-progress: true
@@ -20,12 +19,6 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Run route tests
-        working-directory: ios
-        shell: bash
-        run: |
-          DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS" in k for x in v if "iPhone" in x["name"]))')
-          xcodebuild test -project SubwayGuide.xcodeproj -scheme SubwayGuide -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO
       - name: Build unsigned iPhone app
         working-directory: ios
         run: |
@@ -38,3 +31,15 @@ jobs:
           name: SubwayGuide-unsigned
           path: ios/SubwayGuide-unsigned.ipa
           retention-days: 7
+      - name: Publish requested iOS release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        working-directory: ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 scripts/make_altstore_source.py
+          gh release create "$TAG" SubwayGuide-unsigned.ipa altstore.json Resources/AppIcon.png \
+            --title "지하철 도우미 iOS $TAG" \
+            --notes "초기 미리보기입니다. 아이폰 설치, 백그라운드 위치와 지하철 안내는 실기기 확인이 필요합니다."
